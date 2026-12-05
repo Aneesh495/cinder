@@ -83,7 +83,9 @@ static PPValue character(PPExpression *expression, PPToken token) {
     }
     if (i + 1U != token.length || token.text[i] != '\'' || value > 255U)
         cinder_diag(expression->pp->diags, CINDER_ERROR, token.loc, "unsupported multi-character or out-of-range character constant");
-    return (PPValue){value, false};
+    /* Ordinary character constants have the target's signed byte value,
+       widened to intmax_t here, just like signed integers in #if. */
+    return (PPValue){value < 128U ? value : value - 256U, false};
 }
 
 static PPValue integer(PPExpression *expression, PPToken token) {
