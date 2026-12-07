@@ -28,6 +28,20 @@ jobs:
           clang-22 --version
       - name: Build
         run: make build
+      - name: Smoke-test the installed Cinder tools
+        shell: bash
+        run: |
+          prefix="$RUNNER_TEMP/cinder-install"
+          smoke="$RUNNER_TEMP/cinder-install-smoke"
+          cmake --install "$GITHUB_WORKSPACE/build" --prefix "$prefix"
+          mkdir -p "$smoke"
+          cd "$smoke"
+          "$prefix/bin/cindercc" --help >/dev/null
+          "$prefix/bin/cinderir" --help >/dev/null
+          printf 'int main(void) { return 0; }\n' > hello.c
+          "$prefix/bin/cindercc" -c hello.c -o hello.o
+          cc hello.o -o hello
+          ./hello
       - name: Frontend and object checks
         run: make test-source-buffers test-fuzz-regressions test test-frontend test-globals test-multi test-preprocessor test-ir test-ir-text test-ir-campaign test-ssa test-control test-constraints test-undefined test-interpreter-calls test-memory test-literals test-linkage test-static-addresses test-initializers test-aggregates test-compound-literals test-numeric test-storage test-census test-allocation test-parallel-copy test-float test-varargs test-apps test-application-evidence test-generated test-abi test-object test-output
       - name: Original DWARF frames, source lines, types and parameter values
