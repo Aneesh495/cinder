@@ -8,12 +8,12 @@ FUZZ_CC ?= clang
 all: build
 
 bootstrap:
-	@command -v cmake >/dev/null || (echo 'CMake 3.20+ is required' >&2; exit 1)
+	@command -v "$(CMAKE)" >/dev/null || (echo 'CMake 3.20+ is required' >&2; exit 1)
 	@command -v cc >/dev/null || (echo 'A C17 host compiler is required for stage 1' >&2; exit 1)
-	@$(CMAKE) -S . -B $(BUILD_DIR) -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=$(BUILD_TYPE)
+	@"$(CMAKE)" -S . -B $(BUILD_DIR) -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=$(BUILD_TYPE)
 
 build: bootstrap
-	@$(CMAKE) --build $(BUILD_DIR) --parallel
+	@"$(CMAKE)" --build $(BUILD_DIR) --parallel
 
 test: build
 	@ctest --test-dir $(BUILD_DIR) --output-on-failure
