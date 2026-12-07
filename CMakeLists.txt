@@ -177,3 +177,6 @@ if(CINDER_FUZZING)
     math(EXPR CINDER_FUZZ_STAGE "${CINDER_FUZZ_STAGE} + 1")
   endforeach()
 endif()
+
+include(GNUInstallDirs)
+install(TARGETS cindercc cinderir RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
