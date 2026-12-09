@@ -86,7 +86,7 @@ int main(int argc, char **argv) {
             if (*define == '\0') { cli_error(&options, "-D requires a macro definition", NULL); free(inputs.data); free(includes.data); free(defines.data); free(maps.data); return 2; }
             cinder_vec_push((CinderVec *)&defines, &define); continue;
         }
-        if (strcmp(arg, "-o") == 0) { if (i + 1 >= argc) { cli_error(&options, "-o requires a path", NULL); free(inputs.data); free(includes.data); free(defines.data); free(maps.data); return 2; } options.output = argv[++i]; continue; }
+        if (strcmp(arg, "-o") == 0) { if (i + 1 >= argc || argv[i + 1][0] == '\0') { cli_error(&options, "-o requires a path", NULL); free(inputs.data); free(includes.data); free(defines.data); free(maps.data); return 2; } options.output = argv[++i]; continue; }
         if (strncmp(arg, "-o", 2U) == 0 && arg[2] != '\0') { options.output = arg + 2; continue; }
         if (arg[0] == '-') { cli_error(&options, "unsupported option", arg); free(inputs.data); free(includes.data); free(defines.data); free(maps.data); return 2; }
         cinder_vec_push((CinderVec *)&inputs, &arg);
