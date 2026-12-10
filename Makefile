@@ -1,6 +1,7 @@
 BUILD_DIR ?= build
 BUILD_TYPE ?= Debug
 CMAKE ?= cmake
+CTEST ?= ctest
 FUZZ_CC ?= clang
 
 .PHONY: all bootstrap build test test-frontend test-globals test-multi test-preprocessor test-ir test-ir-text test-ir-campaign test-ssa test-control test-undefined test-interpreter-calls test-memory test-literals test-linkage test-static-addresses test-initializers test-aggregates test-aggregate-abi test-variadic test-compound-literals test-static-assert test-generic test-alignment test-noreturn test-block-storage test-goto test-switch test-register test-offset test-runtime-headers test-flexible test-anonymous test-bitfields test-qualifiers test-optimizer test-passes test-pointer-words test-rewrites test-constraints test-numeric test-storage test-allocation test-mir test-mir-abi test-mir-scalar test-mir-address test-mir-control test-mir-copies test-mir-material test-mir-storage test-mir-program test-explorer test-hir test-driver test-source-instances test-prefix-maps test-parallel-copy test-float test-varargs test-generated test-differential test-apps test-application-evidence test-native-linux test-abi test-abi-callbacks test-abi-aggregates test-abi-variadic test-object test-object-campaign test-unwind test-debug test-output test-source-buffers test-fuzz-regressions test-recovery fuzz selfhost benchmark demo acceptance verify clean
@@ -16,7 +17,9 @@ build: bootstrap
 	@"$(CMAKE)" --build "$(BUILD_DIR)" --parallel
 
 test: build
-	@ctest --test-dir "$(BUILD_DIR)" --output-on-failure
+	@inventory=$$("$(CTEST)" --test-dir "$(BUILD_DIR)" --show-only=json-v1) && \
+	printf '%s\n' "$$inventory" | python3 -c 'import json, sys; sys.exit(0 if json.load(sys.stdin).get("tests") else "No Cinder tests registered")'
+	@"$(CTEST)" --test-dir "$(BUILD_DIR)" --output-on-failure
 
 test-frontend: build
 	@tests/run_frontend.sh "$(BUILD_DIR)/cindercc"
