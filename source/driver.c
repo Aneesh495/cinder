@@ -98,7 +98,14 @@ int cinder_driver_run(const CinderOptions *options) {
             if (!options->dependencies_only) { cinder_diag(&diags, CINDER_ERROR, (CinderLoc){0}, "-MD requires a dependency file separate from standard output"); goto done; }
             result = cinder_write_dependencies(&sources, target, stdout, &diags) || fflush(stdout) != 0 ? 1 : 0; goto done;
         }
-        if (source_destination(&sources, options->input, path) || (!options->dependencies_only && options->output != NULL && cinder_output_same_path(path, options->output))) {
+        const char *primary_output = options->output;
+        if (primary_output == NULL && !options->dependencies_only && !options->syntax_only &&
+            !options->preprocess_only && !inspection_only && !options->emit_assembly) {
+            primary_output = options->emit_object ? default_object_name(options->input) : "a.out";
+        }
+        if (source_destination(&sources, options->input, path) ||
+            (!options->dependencies_only && primary_output != NULL &&
+             cinder_output_same_path(path, primary_output))) {
             cinder_diag(&diags, CINDER_ERROR, (CinderLoc){0}, "dependency output collides with source or primary output: %s", path); goto done;
         }
         if (cinder_output_begin(&dependency_output, path, &diags) != 0 || cinder_write_dependencies(&sources, target, dependency_output.stream, &diags) != 0 || cinder_output_seal(&dependency_output, &diags) != 0) goto done;
