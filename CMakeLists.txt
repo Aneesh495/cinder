@@ -180,3 +180,6 @@ endif()
 
 include(GNUInstallDirs)
 install(TARGETS cindercc cinderir RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+install(DIRECTORY runtime/include/
+  DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/cinder"
+  FILES_MATCHING PATTERN "*.h")
