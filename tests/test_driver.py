@@ -90,6 +90,21 @@ for destination in (source, header, base / './normal.o', base):
     obj.write_bytes(b'previous object\n')
     diagnostics(run(['--diagnostics=json', '-c', '-MD', '-MF', destination, source, '-o', obj], False))
     assert obj.read_bytes() == b'previous object\n'
+# Even an inferred primary path must be protected from a .d output alias.
+implicit_obj = base / 'unit #$.o'
+implicit_obj.write_bytes(b'previous object\n')
+entries = diagnostics(run(['--diagnostics=json', '-c', '-MD', '-MF',
+                           implicit_obj, source], False))
+assert 'collides with source or primary output' in entries[0]['message']
+assert implicit_obj.read_bytes() == b'previous object\n'
+if sys.platform.startswith('linux'):
+    implicit_app = base / 'a.out'
+    implicit_app.write_bytes(b'previous executable\n')
+    entries = diagnostics(run(['--diagnostics=json', '-MD', '-MF',
+                               implicit_app, source], False))
+    assert 'collides with source or primary output' in entries[0]['message']
+    assert implicit_app.read_bytes() == b'previous executable\n'
+    implicit_app.unlink()
 diagnostics(run(['--diagnostics=json', '-c', source, '-o', source], False))
 diagnostics(run(['--diagnostics=json', '-c', '-MD', '-MF', base / 'absent/deps.d', source, '-o', obj], False))
 assert obj.read_bytes() == b'previous object\n'
