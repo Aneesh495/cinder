@@ -38,10 +38,12 @@ jobs:
           cd "$smoke"
           "$prefix/bin/cindercc" --help >/dev/null
           "$prefix/bin/cinderir" --help >/dev/null
-          printf 'int main(void) { return 0; }\n' > hello.c
-          "$prefix/bin/cindercc" -c hello.c -o hello.o
-          cc hello.o -o hello
-          ./hello
+          printf '#include <stdint.h>\nint main(void) { uint32_t answer = 42U; return answer == 42U ? 0 : 1; }\n' > headers.c
+          "$prefix/bin/cindercc" -I "$prefix/include/cinder" -M headers.c > headers.d
+          grep -F "$prefix/include/cinder/stdint.h" headers.d
+          "$prefix/bin/cindercc" -I "$prefix/include/cinder" -c headers.c -o headers.o
+          cc headers.o -o headers
+          ./headers
       - name: Frontend and object checks
         run: make test-source-buffers test-fuzz-regressions test test-frontend test-globals test-multi test-preprocessor test-ir test-ir-text test-ir-campaign test-ssa test-control test-constraints test-undefined test-interpreter-calls test-memory test-literals test-linkage test-static-addresses test-initializers test-aggregates test-compound-literals test-numeric test-storage test-census test-allocation test-parallel-copy test-float test-varargs test-apps test-application-evidence test-generated test-abi test-object test-output
       - name: Original DWARF frames, source lines, types and parameter values
