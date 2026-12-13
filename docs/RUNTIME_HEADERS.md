@@ -4,7 +4,18 @@ The runtime include directory describes Cinder's Linux x86-64 LP64 target.
 These declarations are independent of the build host's headers. This is a
 narrow compiler runtime profile, not a complete standard library. The driver
 searches user `-I` directories first, then the configured runtime directory.
-The installed-path discovery contract remains open.
+A CMake install places the authored headers under the configured include
+directory, in its `cinder` subdirectory. From a detached working directory,
+pass that path explicitly (the example uses the default GNU install layout):
+
+```sh
+"$CINDER/bin/cindercc" -I "$CINDER/include/cinder" -c example.c -o example.o
+cc example.o -o example
+```
+
+Here `CINDER` is the absolute installation prefix. If the build customized
+`CMAKE_INSTALL_INCLUDEDIR`, use that include directory instead. Automatic
+discovery of the installed headers is not provided.
 
 The integer-conversion declarations include `strtol`, `strtoul` and
 `strtoull` with their LP64 result widths and standard end-pointer signatures.
