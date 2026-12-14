@@ -2,6 +2,8 @@
 
 Cinder is an original C17-core compiler project. It preprocesses and parses C source with its own implementation, lowers typed syntax through an inspectable intermediate representation, performs conservative scalar optimization, and emits Linux x86-64 ELF relocatable objects with a project-owned encoder.
 
+**Engineering essay:** [What does it take to compile one function call?](https://aneeshkrishna.dev/writing/cinder/)
+
 The first target contract is Linux x86-64, little-endian LP64, System V AMD64, non-PIE relocatable output. The compiler itself is portable C17 and can be built on Linux x86-64 and macOS arm64. macOS hosts can build the frontend and cross-emit ELF objects; native Linux execution and self-hosting are separate evidence gates.
 
 ## Five-minute build
