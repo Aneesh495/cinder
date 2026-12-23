@@ -62,6 +62,7 @@ test-constraints: build
 
 test-numeric: build
 	@python3 tests/test_numeric.py "$(BUILD_DIR)/cindercc"
+	@python3 tests/test_integer_boundaries.py "$(BUILD_DIR)/cindercc"
 
 test-storage:
 	@tests/run_storage.sh
