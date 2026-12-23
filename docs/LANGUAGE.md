@@ -34,6 +34,33 @@ through integer operations and storage. Combining different authority domains
 has a declared interpreter limitation, separate from native compilation. See
 [`POINTER_WORDS.md`](POINTER_WORDS.md) for the model and its negative boundaries.
 
+### Full-width integer boundary campaign
+
+`make test-numeric` also runs `tests/test_integer_boundaries.py` against a freshly
+built compiler. The matrix contains 220 pairs and 1,812 independent Python
+integer comparisons per execution path, covering unsigned 32/64-bit wraparound,
+variable and constant division/remainder/multiplication, constant and variable
+shift counts at the width boundary, signed division truncated toward zero, and
+mixed signed/unsigned usual arithmetic conversions. Volatile initialized inputs
+prevent a purely constant-folded test; constant-operand variants additionally
+exercise strength reduction. Negative signed values converted to unsigned use
+an explicit modulo oracle. The campaign excludes undefined cases such as
+`MIN / -1`, division by zero and full-width shifts.
+
+Each pair is a separate diagnostic exit code. The same generated C is checked
+against the independent Python oracle by Cinder's IR interpreter and original
+ELF objects at both `-O0` and `-O2`. Linux x86-64 additionally links and runs
+those objects and runs the available GCC/Clang reference compilers at both
+levels. Other hosts check the interpreter and cross-emission only. A deliberately
+wrong oracle value must produce a failing case on every executed path. This is
+a bounded regression matrix, not an exhaustive proof of integer correctness.
+
+To reproduce the optional static code-size experiment, run
+`python3 tests/test_integer_boundaries.py build/cindercc --measure`. It uses
+GNU objdump to count decoded instructions, division/shift instructions and
+object bytes at each optimization level. Static counts are not dynamic
+execution counts or runtime speed measurements.
+
 ## Diagnostics
 
 Fatal lexical, preprocessing, semantic, unsupported-profile, verifier, and output errors produce a nonzero exit status and do not publish a new successful artifact. Diagnostics preserve a primary source range. Macro/include provenance is retained by the token model and is expanded as the implementation gains source-manager coverage.
