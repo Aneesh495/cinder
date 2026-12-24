@@ -253,6 +253,7 @@ test-application-evidence:
 	@python3 tests/test_application_evidence.py "$(BUILD_DIR)/cindercc"
 
 test-generated: build
+	@python3 -B tests/test_defined_case_evidence.py
 	@python3 tools/run_defined_cases.py "$(BUILD_DIR)/cindercc" --count 1200 --output .agent-local/generated-summary.json
 
 test-differential: build

@@ -34,13 +34,14 @@ def make_case(rng: random.Random) -> tuple[str, int]:
     return source, expected
 
 
-def run_case(item: tuple[int, Path, int], compiler: str, root: Path) -> tuple[bool, bool, bool, bool]:
+def run_case(item: tuple[int, Path, int], compiler: str, root: Path) -> tuple[bool, bool, bool, bool, bool]:
     index, path, expected = item
     result = subprocess.run([compiler, "--interpret", "-O2", str(path)], text=True, capture_output=True, check=False)
-    match = RESULT.search(result.stdout)
+    match = RESULT.search(result.stdout) if result.returncode == 0 else None
     interpreted_ok = match is not None and int(match.group(1)) == expected
     reference_attempted = index < 100
     reference_ok = True
+    reference_ran = False
     if reference_attempted:
         native = root / f"reference-{index:04d}"
         build = subprocess.run(["cc", "-std=c17", "-O0", str(path), "-o", str(native)], text=True, capture_output=True, check=False)
@@ -48,8 +49,9 @@ def run_case(item: tuple[int, Path, int], compiler: str, root: Path) -> tuple[bo
             reference_ok = False
         else:
             run = subprocess.run([str(native)], check=False)
-            reference_ok = (run.returncode & 255) == expected
-    return match is not None, interpreted_ok, reference_attempted and build.returncode == 0 if reference_attempted else False, reference_ok
+            reference_ran = True
+            reference_ok = run.returncode == expected
+    return match is not None, interpreted_ok, reference_attempted, reference_ran, reference_ok
 
 
 def main() -> int:
@@ -60,6 +62,8 @@ def main() -> int:
     parser.add_argument("--jobs", type=int, default=8)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
+    if args.count < 1 or args.jobs < 1:
+        parser.error("count and jobs must be positive")
     rng = random.Random(args.seed)
     compiler = str(args.compiler.resolve())
     with tempfile.TemporaryDirectory(prefix="cinder-cases-") as directory:
@@ -74,12 +78,12 @@ def main() -> int:
         with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, args.jobs)) as executor:
             futures = [executor.submit(run_case, item, compiler, root) for item in cases]
             for future in concurrent.futures.as_completed(futures):
-                found, interpreter_ok, reference_ran, reference_ok = future.result()
+                found, interpreter_ok, reference_attempted, reference_ran, reference_ok = future.result()
                 interpreted_runs += int(found)
                 interpreted_mismatches += int(not interpreter_ok)
-                reference_attempts += int(reference_ran or not reference_ran and False)
+                reference_attempts += int(reference_attempted)
                 reference_runs += int(reference_ran)
-                reference_mismatches += int(reference_ran and not reference_ok)
+                reference_mismatches += int(reference_attempted and not reference_ok)
     summary = {
         "schema": 1,
         "seed": args.seed,
@@ -88,10 +92,12 @@ def main() -> int:
         "accepted_defined_programs": args.count,
         "interpreter_runs": interpreted_runs,
         "interpreter_mismatches": interpreted_mismatches,
-        "reference_attempts": min(100, args.count),
+        "reference_attempts": reference_attempts,
         "reference_runs": reference_runs,
         "reference_mismatches": reference_mismatches,
-        "status": "pass" if interpreted_mismatches == 0 and reference_mismatches == 0 and interpreted_runs == args.count else "fail",
+        "status": "pass" if interpreted_mismatches == 0 and reference_mismatches == 0 and interpreted_runs == args.count
+                    and reference_attempts == min(100, args.count)
+                    and reference_runs == reference_attempts else "fail",
     }
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n", encoding="utf-8")
