@@ -1,6 +1,7 @@
 """Read-only readers for the complete native release campaigns."""
 import collections
 import json
+import math
 from pathlib import Path
 import re
 import shlex
@@ -9,6 +10,13 @@ import sys
 
 from evidence_integrity import EvidenceError, artifact_path, digest, inventory_digest, revision, source_inputs
 from native_evidence import elf, hashed, read, require, verify_generated
+
+
+def verify_timing_tail(record,samples):
+    require(isinstance(record,dict) and bool(samples) and all(type(x) in (int,float) and math.isfinite(x) and x>0 for x in samples),'invalid timing samples or tail record')
+    require(record.get('sample_count')==len(samples) and record.get('max_seconds')==max(samples),'tail record differs from raw timing samples')
+    coverage=record.get('iid_max_p99_coverage')
+    require(type(coverage) in (int,float) and math.isclose(coverage,1-.99**len(samples),rel_tol=1e-12,abs_tol=1e-15),'wrong IID tail-support calculation')
 
 
 def inventory(base, declared, exclude):
@@ -212,6 +220,7 @@ def verify_campaign(gate,base,source,compiler):
             samples=roles(prefix+'-sample')
             require(len(samples)==5 and all(r['exit']==row['expected'] and r['stdout']==r['stderr']=='' for r in samples),'benchmark output discrepancy')
             require(row['samples']==[r['elapsed'] for r in samples] and row['median_seconds']==statistics.median(row['samples']) and row['compile_seconds']==compile_row['elapsed'],'inflated benchmark measurements')
+            verify_timing_tail(row.get('tail_support'),row['samples'])
             elf(base/prefix,(2,));require((base/(prefix+'.o')).stat().st_size==row['object_bytes'],'wrong benchmark object size')
         return 1
     if gate=='documentation-product':

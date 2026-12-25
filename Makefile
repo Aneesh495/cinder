@@ -178,6 +178,7 @@ test-census:
 	@python3 tests/test_census.py
 
 test-evidence:
+	@python3 -m unittest discover -s tests -p test_benchmark_tail.py
 	@python3 -B tests/test_evidence.py
 
 test-allocation: build

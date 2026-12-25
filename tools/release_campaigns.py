@@ -2,6 +2,7 @@
 """Complete native campaign producers. Raw observations remain independently readable."""
 import argparse
 import json
+import math
 import os
 from pathlib import Path
 import platform
@@ -172,6 +173,16 @@ def recovery(c, count):
     c.data['cases']=cases
 
 
+def timing_tail(samples):
+    if not samples or any(type(x) not in (int, float) or not math.isfinite(x) or x <= 0 for x in samples):
+        raise ValueError("timing samples must be positive finite numbers")
+    n = len(samples)
+    # Conditional on IID continuous samples: maximum covers population p99
+    # with probability 1-.99**n. Five runs cannot certify population p99.
+    return dict(sample_count=n,max_seconds=max(samples),
+                iid_max_p99_coverage=-math.expm1(n*math.log(.99)))
+
+
 def performance(c):
     rows=[]
     for name,text in BENCHMARKS.items():
@@ -189,7 +200,8 @@ def performance(c):
                 assert observed.returncode==expected
                 samples=[c.run([binary],name+'-'+tool+level+'-sample',expected,timeout=30)['elapsed'] for _ in range(5)]
                 rows.append(dict(workload=name,tool=tool,level=level,expected=expected,compile_seconds=build['elapsed'],
-                                 samples=samples,median_seconds=statistics.median(samples),object_bytes=obj.stat().st_size))
+                                 samples=samples,median_seconds=statistics.median(samples),object_bytes=obj.stat().st_size,
+                                 tail_support=timing_tail(samples)))
     c.data['measurements']=rows
 
 
