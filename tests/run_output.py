@@ -7,6 +7,11 @@ import tempfile
 
 
 def main():
+    if len(sys.argv) == 2 and sys.argv[1] in ("-h", "--help"):
+        print("Usage: run_output.py COMPILER")
+        return 0
+    if len(sys.argv) != 2 or sys.argv[1].startswith("-"):
+        raise SystemExit("Usage: run_output.py COMPILER")
     compiler = pathlib.Path(sys.argv[1]).resolve()
     with tempfile.TemporaryDirectory(prefix="cinder-publication-") as directory:
         root = pathlib.Path(directory)
