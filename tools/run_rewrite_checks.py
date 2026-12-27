@@ -60,6 +60,11 @@ def domain(width, signed, op, factor):
 
 
 def main():
+    if len(sys.argv) == 2 and sys.argv[1] in ("-h", "--help"):
+        print("Usage: run_rewrite_checks.py COMPILER")
+        return
+    if len(sys.argv) != 2 or sys.argv[1].startswith("-"):
+        raise SystemExit("Usage: run_rewrite_checks.py COMPILER")
     compiler = pathlib.Path(sys.argv[1]).resolve()
     irtool = compiler.parent / 'cinderir'
     inputs = sorted(pathlib.Path('source').glob('*.[ch]')) + [pathlib.Path('CMakeLists.txt'), pathlib.Path('tools/run_rewrite_checks.py'), pathlib.Path('tools/bitvector.py'), pathlib.Path('tools/rewrite_evidence.py'), pathlib.Path('tests/test_rewrite_evidence.py')]
