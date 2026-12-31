@@ -105,21 +105,26 @@ int cinder_analyze_cfg(const CinderIRFunction *function, CinderCFGAnalysis *anal
             CinderBlockId child = (CinderBlockId)b;
             cinder_vec_push((CinderVec *)&analysis->children[analysis->idom[b]], &child);
         }
+    /* Process joins in block order. A runner already marked for this join
+     * has had its complete dominator-chain suffix visited, so stop there.
+     * The output order is unchanged and no frontier membership scan is needed. */
+    size_t *frontier_mark = cinder_alloc(count * sizeof(*frontier_mark));
+    for (size_t b = 0U; b < count; ++b) frontier_mark[b] = SIZE_MAX;
     for (size_t b = 0U; b < count; ++b) {
         const CinderIRBlock *join = &function->blocks.data[b];
         if (!analysis->reachable[b] || join->predecessors.len < 2U) continue;
         for (size_t p = 0U; p < join->predecessors.len; ++p) {
             CinderBlockId runner = join->predecessors.data[p];
             for (size_t hops = 0U; runner < count && analysis->reachable[runner] && runner != analysis->idom[b] && hops < count; ++hops) {
-                CinderBlockVec *set = &analysis->frontier[runner];
-                bool found = false;
-                for (size_t i = 0U; i < set->len; ++i) if (set->data[i] == b) found = true;
-                if (!found) { CinderBlockId member = (CinderBlockId)b; cinder_vec_push((CinderVec *)set, &member); }
+                if (frontier_mark[runner] == b) break;
+                frontier_mark[runner] = b;
+                CinderBlockId member = (CinderBlockId)b;
+                cinder_vec_push((CinderVec *)&analysis->frontier[runner], &member);
                 runner = analysis->idom[runner];
             }
         }
     }
-    free(postorder); free(seen);
+    free(frontier_mark); free(postorder); free(seen);
     return diags->errors == 0U ? 0 : 1;
 }
 

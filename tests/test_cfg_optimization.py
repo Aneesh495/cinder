@@ -86,6 +86,94 @@ for name,text,expected,classification in typed:
     assert first==second and first['classification']==classification and first['integer']==expected,(name,first,second)
     save(dict(kind='typed-ir-boundary',name=name,before_sha256=hashlib.sha256(before.read_bytes()).hexdigest(),after_sha256=hashlib.sha256(after.read_bytes()).hexdigest(),interpreter=second))
 
+# An independent dominator-set fixed point gives a literal frontier oracle for
+# the CFG emitted by the real compiler. Keep both membership and output order.
+import re
+
+cfg_row = re.compile(r"^  block (\d+) reachable=(yes|no) idom=\S+(?: loop-header)? preds=([0-9,]*) succs=([0-9,]*) frontier=([0-9,]*)$")
+def integers(text):
+    return [int(x) for x in text.split(",") if x]
+
+def check_frontiers(source):
+    dump = run([compiler, '-O0', '--dump-mir', source]).stdout
+    graphs = []
+    for line in dump.splitlines():
+        if line.startswith("cfg ") and ": rpo" in line:
+            graphs.append({})
+        elif graphs:
+            match = cfg_row.fullmatch(line)
+            if match:
+                b, reachable, pred, succ, frontier = match.groups()
+                graphs[-1][int(b)] = (reachable == 'yes', integers(pred),
+                                       integers(succ), integers(frontier))
+    assert graphs and all(graphs), source
+    old_visits = stamped_visits = output_count = blocks = 0
+    for graph in graphs:
+        reached = {b for b, row in graph.items() if row[0]}
+        assert 0 in reached
+        dom = {b: ({0} if b == 0 else set(reached)) for b in reached}
+        while True:
+            changed = False
+            for b in sorted(reached - {0}):
+                parents = [p for p in graph[b][1] if p in reached]
+                assert parents, (source, b)
+                new = {b} | set.intersection(*(dom[p] for p in parents))
+                if new != dom[b]:
+                    dom[b] = new
+                    changed = True
+            if not changed:
+                break
+        idom = {0: 0}
+        for b in reached - {0}:
+            strict = dom[b] - {b}
+            parent = max(strict, key=lambda p: len(dom[p]))
+            assert dom[parent] == strict, (source, b, strict)
+            idom[b] = parent
+        expected = {b: [] for b in graph}
+        for join in sorted(reached):
+            pred = graph[join][1]
+            if len(pred) < 2:
+                continue
+            seen = set()
+            for p in pred:
+                runner = p
+                if runner not in reached:
+                    continue
+                chain = []
+                while runner != idom[join]:
+                    assert runner not in chain, (source, join, runner)
+                    chain.append(runner)
+                    runner = idom[runner]
+                old_visits += len(chain)
+                for runner in chain:
+                    stamped_visits += 1
+                    if runner in seen:
+                        break
+                    seen.add(runner)
+                for runner in chain:
+                    if join not in expected[runner]:
+                        expected[runner].append(join)
+        for b, row in graph.items():
+            assert row[3] == expected[b], (source, b, row[3], expected[b])
+            output_count += len(expected[b])
+        blocks += len(graph)
+    return (blocks, output_count, old_visits, stamped_visits)
+
+sources = sorted(pathlib.Path('tests/optimization').glob('cfg_*.c'))
+wide = root / 'frontier-fanin.c'
+wide.write_text("int choose(int x) {\n" + "".join(
+    f"    if (x == {i}) goto join;\n" for i in range(256)) +
+    "join: return x & 127;\n}\nint main(void) { return choose(3); }\n")
+totals = [0, 0, 0, 0]
+for source in [*sources, wide]:
+    observed = check_frontiers(source)
+    totals = [a + b for a, b in zip(totals, observed)]
+    if source == wide:
+        print("CFG FRONTIER FAN-IN: blocks=%d entries=%d literal_walks=%d stamped_walks=%d" % observed)
+        assert observed[0] > 256 and observed[3] < observed[2], observed
+print("CFG FRONTIER ORACLE: graphs=%d blocks=%d entries=%d literal_walks=%d stamped_walks=%d" %
+      (len(sources) + 1, *totals))
+
 assert hashes == {str(p): hashlib.sha256(p.read_bytes()).hexdigest() for p in inputs}
 assert identity == hashlib.sha256(compiler.read_bytes() + irtool.read_bytes() + json.dumps(hashes, sort_keys=True).encode()).hexdigest()
 print(f'CFG optimization: 12 positive/negative sources and {len(typed)} typed width/definedness boundaries preserved results; native={native}')
