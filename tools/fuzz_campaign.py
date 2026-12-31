@@ -87,6 +87,9 @@ def main():
         if stats.exists():
             record['counters'] = json.loads(stats.read_text())
         (directory/'command.json').write_text(json.dumps(record, indent=2)+'\n')
+        if result.returncode != 0 or not re.search(r'Done '+str(args.runs)+r' runs in ', text):
+            print('Fuzz failure:', stage, 'exit:', result.returncode, flush=True)
+            print('\n'.join(text.splitlines()[-80:])[-16000:], flush=True)
         assert result.returncode == 0 and re.search(r'Done '+str(args.runs)+r' runs in ', text), (stage, directory)
         assert not any(directory.glob('crash-*')) and not any(directory.glob('timeout-*'))
         assert source_inputs(root) == inputs
