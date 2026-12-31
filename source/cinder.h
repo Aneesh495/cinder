@@ -1184,6 +1184,8 @@ typedef struct {
     CinderIRFunction *ir;
     CinderMIRFunction machine;
     CINDER_VEC_TYPE(CinderInterval) intervals;
+    size_t *interval_index;
+    size_t interval_index_count;
     size_t frame_size;
     unsigned spills;
     unsigned saved_gpr_mask;
@@ -1196,6 +1198,7 @@ typedef struct {
 void cinder_alloc_init(CinderAllocation *allocation, CinderIRFunction *function);
 void cinder_alloc_destroy(CinderAllocation *allocation);
 int cinder_allocate(CinderAllocation *allocation, CinderDiagnostics *diags);
+const CinderLocation *cinder_allocation_location(const CinderAllocation *allocation, CinderValueId value);
 int cinder_layout_stack(CinderAllocation *allocation, CinderDiagnostics *diags);
 int cinder_verify_allocation(const CinderAllocation *allocation, CinderDiagnostics *diags);
 int cinder_plan_frame(CinderAllocation *allocation, CinderDiagnostics *diags);
