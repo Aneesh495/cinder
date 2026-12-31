@@ -259,19 +259,66 @@ static size_t type_align_up(size_t value, size_t align) {
     return value > SIZE_MAX - mask ? SIZE_MAX : (value + mask) & ~mask;
 }
 
-static bool contains_flexible(const CinderType *type, unsigned depth) {
-    /* Recovery can leave self-references in unfinished aggregate fields. */
-    if (type == NULL || !type->complete || depth >= 256U) return false;
-    if (type->kind != TYPE_STRUCT && type->kind != TYPE_UNION) return false;
-    for (size_t i = 0U; i < type->fields.len; ++i) {
-        const CinderType *member = type->fields.data[i].type;
-        if (member != NULL && member->kind == TYPE_ARRAY && !member->complete) return true;
-        if (contains_flexible(member, depth + 1U)) return true;
-    }
-    return false;
+/* A type can be reached through several fields, especially while recovering
+   from invalid aggregate declarations. Visit each complete aggregate once. */
+static bool flexible_aggregate(const CinderType *type) {
+    return type != NULL && type->complete && (type->kind == TYPE_STRUCT || type->kind == TYPE_UNION);
 }
 
-bool cinder_type_contains_flexible(const CinderType *type) { return contains_flexible(type, 0U); }
+static size_t flexible_slot(const CinderType *type, const CinderType *const *slots, size_t capacity) {
+    uintptr_t hash = (uintptr_t)type;
+    hash ^= hash >> 7U;
+    hash ^= hash >> 17U;
+    size_t slot = (size_t)hash & (capacity - 1U);
+    while (slots[slot] != NULL && slots[slot] != type) slot = (slot + 1U) & (capacity - 1U);
+    return slot;
+}
+
+bool cinder_type_contains_flexible(const CinderType *type) {
+    if (!flexible_aggregate(type)) return false;
+    const CinderType *inline_slots[32] = {0};
+    const CinderType **slots = inline_slots;
+    size_t capacity = CINDER_ARRAY_LEN(inline_slots), visited = 1U;
+    CINDER_VEC_TYPE(const CinderType *) pending = {0};
+    slots[flexible_slot(type, slots, capacity)] = type;
+    cinder_vec_push(&pending, &type);
+    bool found = false;
+    for (size_t next = 0U; next < pending.len && !found; ++next) {
+        const CinderType *aggregate = pending.data[next];
+        for (size_t i = 0U; i < aggregate->fields.len; ++i) {
+            const CinderType *member = aggregate->fields.data[i].type;
+            if (member != NULL && member->kind == TYPE_ARRAY && !member->complete) {
+                found = true;
+                break;
+            }
+            if (!flexible_aggregate(member)) continue;
+            size_t slot = flexible_slot(member, slots, capacity);
+            if (slots[slot] != NULL) continue;
+            if (visited >= capacity / 2U) {
+                if (capacity > SIZE_MAX / 2U / sizeof(*slots)) {
+                    fputs("cinder: type graph allocation size overflow\n", stderr);
+                    abort();
+                }
+                size_t larger = capacity * 2U;
+                const CinderType **expanded = cinder_alloc(larger * sizeof(*expanded));
+                memset(expanded, 0, larger * sizeof(*expanded));
+                for (size_t old = 0U; old < capacity; ++old) {
+                    if (slots[old] != NULL) expanded[flexible_slot(slots[old], expanded, larger)] = slots[old];
+                }
+                if (slots != inline_slots) free(slots);
+                slots = expanded;
+                capacity = larger;
+                slot = flexible_slot(member, slots, capacity);
+            }
+            slots[slot] = member;
+            ++visited;
+            cinder_vec_push(&pending, &member);
+        }
+    }
+    free(pending.data);
+    if (slots != inline_slots) free(slots);
+    return found;
+}
 
 bool cinder_type_anonymous_member(const CinderField *field) {
     return field != NULL && field->name == NULL && field->type != NULL && (field->type->kind == TYPE_STRUCT || field->type->kind == TYPE_UNION) && field->type->tag == NULL && !field->is_bitfield;
