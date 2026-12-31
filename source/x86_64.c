@@ -50,14 +50,9 @@ static void emit_mov_reg_reg(CinderMachineObject *object, unsigned destination, 
     emit8(object, rex); emit8(object, 0x89U); emit8(object, (uint8_t)(0xC0U | ((source & 7U) << 3U) | (destination & 7U)));
 }
 
-static const CinderLocation *location_for(const CinderAllocation *allocation, CinderValueId value) {
-    for (size_t i = 0U; i < allocation->intervals.len; ++i) if (allocation->intervals.data[i].value == value) return &allocation->intervals.data[i].location;
-    return NULL;
-}
-
 
 static void load_value_alloc(CinderMachineObject *object, const CinderIRFunction *function, const CinderAllocation *allocation, CinderValueId value) {
-    const CinderLocation *location = location_for(allocation, value);
+    const CinderLocation *location = cinder_allocation_location(allocation, value);
     if (location != NULL && location->kind == LOC_REGISTER) emit_mov_reg_reg(object, 0U, register_code(location->reg));
     else emit_mov_rax_mem(object, location != NULL ? location->stack_offset : value_offset(function, allocation, value));
 }
@@ -65,19 +60,19 @@ static void load_value_alloc(CinderMachineObject *object, const CinderIRFunction
 static void store_value_alloc(CinderMachineObject *object, const CinderIRFunction *function, const CinderAllocation *allocation, CinderValueId value) {
     const CinderMIRValue *selected = &allocation->machine.values[value];
     for (unsigned n = 0U; n < selected->normalization_size; ++n) emit8(object, selected->normalization[n]);
-    const CinderLocation *location = location_for(allocation, value);
+    const CinderLocation *location = cinder_allocation_location(allocation, value);
     if (location != NULL && location->kind == LOC_REGISTER) emit_mov_reg_reg(object, register_code(location->reg), 0U);
     else emit_mov_mem_rax(object, location != NULL ? location->stack_offset : value_offset(function, allocation, value));
 }
 
 static void load_value_to_r10(CinderMachineObject *object, const CinderIRFunction *function, const CinderAllocation *allocation, CinderValueId value) {
-    const CinderLocation *location = location_for(allocation, value);
+    const CinderLocation *location = cinder_allocation_location(allocation, value);
     if (location != NULL && location->kind == LOC_REGISTER) emit_mov_reg_reg(object, 10U, register_code(location->reg));
     else emit_mov_r10_mem(object, location != NULL ? location->stack_offset : value_offset(function, allocation, value));
 }
 
 static void load_value_to_rcx(CinderMachineObject *object, const CinderIRFunction *function, const CinderAllocation *allocation, CinderValueId value) {
-    const CinderLocation *location = location_for(allocation, value);
+    const CinderLocation *location = cinder_allocation_location(allocation, value);
     if (location != NULL && location->kind == LOC_REGISTER) emit_mov_reg_reg(object, 1U, register_code(location->reg));
     else emit_mov_rcx_mem(object, location != NULL ? location->stack_offset : value_offset(function, allocation, value));
 }
@@ -85,7 +80,7 @@ static void load_value_to_rcx(CinderMachineObject *object, const CinderIRFunctio
 static void emit_movsd_xmm_xmm(CinderMachineObject *object, unsigned destination, unsigned source) { emit8(object, 0xF2U); emit8(object, 0x0FU); emit8(object, 0x10U); emit8(object, (uint8_t)(0xC0U | ((destination & 7U) << 3U) | (source & 7U))); }
 
 static void store_float_value(CinderMachineObject *object, const CinderIRFunction *function, const CinderAllocation *allocation, CinderValueId value) {
-    const CinderLocation *location = location_for(allocation, value);
+    const CinderLocation *location = cinder_allocation_location(allocation, value);
     if (location != NULL && location->kind == LOC_REGISTER) {
         emit_movsd_xmm_xmm(object, (unsigned)(location->reg - REG_XMM2) + 2U, 0U);
         return;
@@ -95,7 +90,7 @@ static void store_float_value(CinderMachineObject *object, const CinderIRFunctio
 }
 
 static void load_float_value(CinderMachineObject *object, const CinderIRFunction *function, const CinderAllocation *allocation, CinderValueId value, unsigned xmm) {
-    const CinderLocation *location = location_for(allocation, value);
+    const CinderLocation *location = cinder_allocation_location(allocation, value);
     if (location != NULL && location->kind == LOC_REGISTER) {
         emit_movsd_xmm_xmm(object, xmm, (unsigned)(location->reg - REG_XMM2) + 2U);
         return;

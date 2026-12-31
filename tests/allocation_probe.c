@@ -144,6 +144,23 @@ static bool rejected_mutation(CinderAllocation *allocation, CinderIRFunction *fu
     cinder_diags_destroy(&diagnostics); return rejected;
 }
 
+static bool check_location_index(const CinderAllocation *allocation, uint64_t *lookups, uint64_t *visits) {
+    if (allocation->interval_index == NULL || allocation->interval_index_count != allocation->ir->value_count) return false;
+    for (size_t v = 0U; v <= allocation->ir->value_count; ++v) {
+        const CinderLocation *expected = NULL;
+        for (size_t i = 0U; i < allocation->intervals.len; ++i) {
+            ++*visits;
+            if (allocation->intervals.data[i].value == (CinderValueId)v) {
+                expected = &allocation->intervals.data[i].location;
+                break;
+            }
+        }
+        ++*lookups;
+        if (cinder_allocation_location(allocation, (CinderValueId)v) != expected) return false;
+    }
+    return cinder_allocation_location(allocation, CINDER_INVALID_VALUE) == NULL;
+}
+
 int main(int argc, char **argv) {
     size_t count = argc > 1 ? (size_t)strtoul(argv[1], NULL, 10) : 10000U;
     if (count == 0U) return 2;
@@ -156,6 +173,7 @@ int main(int argc, char **argv) {
     CinderType integer_call = signature, floating_call = signature;
     integer_call.params = (CinderParamVec){&integer_parameter, 1U, 1U}; floating_call.params = (CinderParamVec){&floating_parameter, 1U, 1U};
     unsigned mutations = 0U;
+    uint64_t lookups = 0U, visits = 0U;
     for (size_t test = 0U; test < count; ++test) {
         state = UINT64_C(0x62762dcf87102) + test * UINT64_C(0x9e3779b97f4a7c15);
         CinderIRFunction function; create_graph(&function, &integer, &floating, &integer_call, &floating_call, (unsigned)(test % 7U));
@@ -176,6 +194,9 @@ int main(int argc, char **argv) {
         if (cinder_allocate(&allocation, &diagnostics) != 0 || cinder_verify_allocation(&allocation, &diagnostics) != 0) {
             fprintf(stderr, "allocation failed seed=%zu errors=%u\n", test, diagnostics.errors); return 1;
         }
+        if (test < 16U && !check_location_index(&allocation, &lookups, &visits)) {
+            fprintf(stderr, "location index mismatch seed=%zu\n", test); return 1;
+        }
         if (test < 1000U) {
             if (!rejected_mutation(&allocation, &function, (unsigned)(test % 14U))) { fprintf(stderr, "checker accepted mutation %zu\n", test); return 1; }
             ++mutations;
@@ -183,6 +204,7 @@ int main(int argc, char **argv) {
         printf("{\"seed\":%zu,\"blocks\":%zu,\"values\":%zu,\"spills\":%u,\"slots\":%zu,\"frame\":%zu,\"variadic\":%s,\"checker\":true}\n", test, function.blocks.len, function.value_count, allocation.spills, allocation.spill_slots, allocation.frame_size, signature.variadic ? "true" : "false");
         cinder_alloc_destroy(&allocation); cinder_diags_destroy(&diagnostics); destroy_graph(&function);
     }
+    fprintf(stderr, "allocation location oracle: %" PRIu64 " indexed lookups, %" PRIu64 " literal interval visits\n", lookups, visits);
     fprintf(stderr, "allocation: %zu graphs and %u rejected mutations passed\n", count, mutations);
     return 0;
 }

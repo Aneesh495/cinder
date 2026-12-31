@@ -11,11 +11,12 @@ static const char *register_name(CinderRegister reg) {
 void cinder_alloc_init(CinderAllocation *allocation, CinderIRFunction *function) {
     cinder_selected_mir_init(&allocation->machine);
     allocation->ir = function; allocation->intervals.data = NULL; allocation->intervals.len = 0U; allocation->intervals.cap = 0U; allocation->frame_size = 0U; allocation->spills = 0U; allocation->spill_slots = 0U; allocation->saved_gpr_mask = 0U;
+    allocation->interval_index = NULL; allocation->interval_index_count = 0U;
     allocation->local_offsets.data = NULL; allocation->local_offsets.len = 0U; allocation->local_offsets.cap = 0U; allocation->local_bytes = 0U;
     memset(&allocation->frame, 0, sizeof(allocation->frame));
 }
 
-void cinder_alloc_destroy(CinderAllocation *allocation) { cinder_selected_mir_destroy(&allocation->machine); free(allocation->intervals.data); allocation->intervals.data = NULL; allocation->intervals.len = 0U; allocation->intervals.cap = 0U; free(allocation->local_offsets.data); allocation->local_offsets.data = NULL; allocation->local_offsets.len = 0U; allocation->local_offsets.cap = 0U; }
+void cinder_alloc_destroy(CinderAllocation *allocation) { cinder_selected_mir_destroy(&allocation->machine); free(allocation->interval_index); allocation->interval_index = NULL; allocation->interval_index_count = 0U; free(allocation->intervals.data); allocation->intervals.data = NULL; allocation->intervals.len = 0U; allocation->intervals.cap = 0U; free(allocation->local_offsets.data); allocation->local_offsets.data = NULL; allocation->local_offsets.len = 0U; allocation->local_offsets.cap = 0U; }
 
 static void touch(CinderInterval *intervals, size_t count, CinderValueId value, size_t position) {
     if ((size_t)value >= count) return;
@@ -71,6 +72,14 @@ int cinder_allocate(CinderAllocation *allocation, CinderDiagnostics *diags) {
     for (size_t v = 0U; v < count; ++v)
         if (intervals[v].start != SIZE_MAX) cinder_vec_push((CinderVec *)&allocation->intervals, &intervals[v]);
     qsort(allocation->intervals.data, allocation->intervals.len, sizeof(CinderInterval), interval_order);
+    /* Keep the start-ordered sweep intact; map dense SSA IDs to the stable
+     * interval slots after sorting. Locations are updated in place. */
+    free(allocation->interval_index);
+    allocation->interval_index = cinder_alloc((count == 0U ? 1U : count) * sizeof(*allocation->interval_index));
+    allocation->interval_index_count = count;
+    for (size_t v = 0U; v < count; ++v) allocation->interval_index[v] = SIZE_MAX;
+    for (size_t i = 0U; i < allocation->intervals.len; ++i)
+        allocation->interval_index[allocation->intervals.data[i].value] = i;
     size_t active[10]; size_t active_count = 0U;
     for (size_t i = 0U; i < allocation->intervals.len; ++i) {
         CinderInterval *current = &allocation->intervals.data[i];
@@ -187,7 +196,14 @@ int cinder_resolve_parallel_copies(const CinderValueId *sources, const CinderVal
 }
 
 
-static const CinderLocation *copy_location(const CinderAllocation *allocation, CinderValueId value) {
+const CinderLocation *cinder_allocation_location(const CinderAllocation *allocation, CinderValueId value) {
+    if (allocation->interval_index != NULL) {
+        if ((size_t)value >= allocation->interval_index_count) return NULL;
+        size_t i = allocation->interval_index[value];
+        if (i >= allocation->intervals.len || allocation->intervals.data[i].value != value) return NULL;
+        return &allocation->intervals.data[i].location;
+    }
+    /* Preserve lookup semantics for manually assembled allocation fixtures. */
     for (size_t i = 0U; i < allocation->intervals.len; ++i)
         if (allocation->intervals.data[i].value == value) return &allocation->intervals.data[i].location;
     return NULL;
@@ -218,8 +234,8 @@ int cinder_plan_edge_copies(CinderAllocation *allocation, CinderDiagnostics *dia
             size_t incoming = SIZE_MAX;
             for (size_t p = 0U; p < phi->phi_blocks.len; ++p) if (phi->phi_blocks.data[p] == b) incoming = p;
             if (incoming == SIZE_MAX || incoming >= phi->args.len) { cinder_diag(diags, CINDER_FATAL, phi->loc, "copy edge has no phi input"); break; }
-            size_t source = copy_storage(copy_location(allocation, phi->args.data[incoming]));
-            size_t destination = copy_storage(copy_location(allocation, phi->dst));
+            size_t source = copy_storage(cinder_allocation_location(allocation, phi->args.data[incoming]));
+            size_t destination = copy_storage(cinder_allocation_location(allocation, phi->dst));
             if (source >= CINDER_INVALID_VALUE || destination >= CINDER_INVALID_VALUE) { cinder_diag(diags, CINDER_FATAL, phi->loc, "copy edge has no physical storage"); break; }
             sources[index] = (CinderValueId)source; destinations[index] = (CinderValueId)destination;
             source_values[index] = phi->args.data[incoming]; destination_values[index] = phi->dst; ++index;
@@ -289,7 +305,7 @@ int cinder_verify_edge_copies(const CinderAllocation *allocation, CinderDiagnost
             for (size_t p = 0U; p < phi->phi_blocks.len; ++p) if (phi->phi_blocks.data[p] == b) incoming = p;
             if (incoming == SIZE_MAX || incoming >= phi->args.len) { cinder_diag(diags, CINDER_FATAL, phi->loc, "copy checker has no phi source"); break; }
             inputs[index] = phi->args.data[incoming]; outputs[index] = phi->dst;
-            size_t storage = copy_storage(copy_location(allocation, inputs[index]));
+            size_t storage = copy_storage(cinder_allocation_location(allocation, inputs[index]));
             if ((size_t)inputs[index] >= function->value_count || (size_t)outputs[index] >= function->value_count || storage >= cells ||
                 (tokens[storage] != CINDER_INVALID_VALUE && tokens[storage] != inputs[index])) {
                 cinder_diag(diags, CINDER_FATAL, phi->loc, "phi sources have absent or conflicting physical storage"); break;
@@ -307,7 +323,7 @@ int cinder_verify_edge_copies(const CinderAllocation *allocation, CinderDiagnost
                 (move->destination != CINDER_INVALID_VALUE && allocation->machine.values[move->destination].bank != move->bank)) {
                 cinder_diag(diags, CINDER_FATAL, term->loc, "copy move has an invalid endpoint or register bank"); break;
             }
-            size_t read = copy_storage(copy_location(allocation, move->source)), write = copy_storage(copy_location(allocation, move->destination));
+            size_t read = copy_storage(cinder_allocation_location(allocation, move->source)), write = copy_storage(cinder_allocation_location(allocation, move->destination));
             CinderValueId token = move->source == CINDER_INVALID_VALUE ? temporary[move->bank] : read < cells ? tokens[read] : CINDER_INVALID_VALUE;
             if (token == CINDER_INVALID_VALUE || (move->destination != CINDER_INVALID_VALUE && write >= cells)) {
                 cinder_diag(diags, CINDER_FATAL, term->loc, "copy move reads an unavailable storage token"); break;
@@ -316,7 +332,7 @@ int cinder_verify_edge_copies(const CinderAllocation *allocation, CinderDiagnost
             else tokens[write] = token;
         }
         for (size_t i = 0U; i < index && diags->errors == 0U; ++i) {
-            size_t storage = copy_storage(copy_location(allocation, outputs[i]));
+            size_t storage = copy_storage(cinder_allocation_location(allocation, outputs[i]));
             if (storage >= cells || tokens[storage] != inputs[i]) cinder_diag(diags, CINDER_FATAL, term->loc, "copy schedule does not preserve simultaneous phi values");
         }
         if (saved != block->copy_temporaries) cinder_diag(diags, CINDER_FATAL, term->loc, "copy temporary accounting is inconsistent");
