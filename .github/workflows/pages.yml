@@ -25,7 +25,7 @@ jobs:
           make test-explorer
           build/cindercc -O2 "-ffile-prefix-map=$PWD=/project" --explorer _site tests/explorer/pipeline.c
           test -s _site/index.html
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: _site
   deploy:
