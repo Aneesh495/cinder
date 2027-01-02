@@ -102,9 +102,56 @@ static uint16_t section_for_data(unsigned kind) {
     return 0U;
 }
 
+/* Validate the detached machine-object contract before dereferencing its
+ * parallel symbol arrays or writing an artifact. Subtraction-based bounds
+ * checks avoid wrapping offset + size on malformed metadata. */
+static bool object_symbols_valid(const CinderMachineObject *object, CinderDiagnostics *diags) {
+    size_t count = object->defined_symbols.len;
+    if (object->symbol_offsets.len != count || object->symbol_sizes.len != count ||
+        object->symbol_globals.len != count ||
+        (count != 0U && (object->defined_symbols.data == NULL ||
+            object->symbol_offsets.data == NULL || object->symbol_sizes.data == NULL ||
+            object->symbol_globals.data == NULL)) ||
+        (object->data_symbols.len != 0U && object->data_symbols.data == NULL) ||
+        (object->fixups.len != 0U && object->fixups.data == NULL) ||
+        (object->text.len != 0U && object->text.data == NULL) ||
+        (object->data.len != 0U && object->data.data == NULL) ||
+        (object->rodata.len != 0U && object->rodata.data == NULL)) {
+        cinder_diag(diags, CINDER_ERROR, (CinderLoc){0}, "invalid machine-object symbol or section inventory");
+        return false;
+    }
+    for (size_t i = 0U; i < count; ++i) {
+        size_t offset = object->symbol_offsets.data[i], size = object->symbol_sizes.data[i];
+        const char *name = object->defined_symbols.data[i];
+        if (name == NULL || name[0] == '\0' || size == 0U ||
+            offset > object->text.len || size > object->text.len - offset) {
+            cinder_diag(diags, CINDER_ERROR, (CinderLoc){0}, "function symbol is outside its text section or malformed");
+            return false;
+        }
+    }
+    for (size_t i = 0U; i < object->data_symbols.len; ++i) {
+        const CinderDataSymbol *symbol = &object->data_symbols.data[i];
+        size_t extent;
+        switch (symbol->section_kind) {
+        case DATA_SECTION: extent = object->data.len; break;
+        case RODATA_SECTION: extent = object->rodata.len; break;
+        case BSS_SECTION: extent = object->bss_size; break;
+        default:
+            cinder_diag(diags, CINDER_ERROR, (CinderLoc){0}, "data symbol has an invalid section");
+            return false;
+        }
+        if (symbol->name == NULL || symbol->name[0] == '\0' ||
+            symbol->offset > extent || symbol->size > extent - symbol->offset) {
+            cinder_diag(diags, CINDER_ERROR, (CinderLoc){0}, "data symbol is outside its owning section or malformed");
+            return false;
+        }
+    }
+    return true;
+}
+
 int cinder_write_elf64(const CinderMachineObject *object, const char *path, CinderDiagnostics *diags) {
     enum { DEBUG_LIMIT = 16U, SECTION_LIMIT = 12U + 2U * DEBUG_LIMIT, RELOCATION_LIMIT = 3U + DEBUG_LIMIT };
-    if (!cinder_debug_sections_valid(object, diags)) return 1;
+    if (!object_symbols_valid(object, diags) || !cinder_debug_sections_valid(object, diags)) return 1;
     for (size_t i = 0U; i < object->fixups.len; ++i) if (object->fixups.data[i].symbol == NULL) { cinder_diag(diags, CINDER_ERROR, (CinderLoc){0}, "relocation has no symbol"); return 1; }
     size_t section_count = 12U + 2U * object->debug_sections.len;
     CinderBytes strtab = {NULL, 0U, 0U};
